@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+import sys
+import usb.core
+import usb.util
+
+dev = usb.core.find(idVendor=0x04b8, idProduct=0x0514)
+if dev is None:
+    sys.exit("Projector not found")
+
+if len(sys.argv) < 2:
+    sys.exit("Specify a projector command")
+
+command = " ".join(sys.argv[1:]).upper()
+if "\r" in command or "\n" in command:
+    sys.exit("Only one command at a time")
+
+usb.util.claim_interface(dev, 2)
+
+try:
+    interface = dev.get_active_configuration()[(2, 0)]
+    endpoint = usb.util.find_descriptor(
+        interface,
+        custom_match=lambda ep:
+        usb.util.endpoint_direction(ep.bEndpointAddress)
+        == usb.util.ENDPOINT_IN
+    )
+
+    dev.write(0x04, (command + "\r").encode(), timeout=2000)
+    print("Sent:", command)
+
+    if endpoint is not None:
+        try:
+            response = endpoint.read(256, timeout=2000)
+            print(bytes(response).decode(errors="replace"))
+        except usb.core.USBTimeoutError:
+            print("No response received")
+    else:
+        print("No input endpoint found")
+
+finally:
+    usb.util.release_interface(dev, 2)
+    usb.util.dispose_resources(dev)
